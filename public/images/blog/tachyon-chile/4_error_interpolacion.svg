@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 204" width="400" height="204" role="img" aria-label="Error mediano 102 m vs 15 m; p90 676 m vs 94 m">
+<style>
+  svg { --surface:#ffffff; --ink:#191919; --ink2:#666666; --grid:#e7e7e7; --axis:#c2c2c2;
+        --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --base:#a6a6a6; }
+  @media (prefers-color-scheme: dark) {
+    svg { --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747;
+          --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --base:#6b6b6b; }
+  }
+  text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+  .t { font-size:15px; font-weight:600; }
+  .st { font-size:11px; fill:var(--ink2); }
+  .lbl { font-size:11px; }
+  .val { font-size:11px; font-variant-numeric:tabular-nums; }
+  .tick { font-size:10px; fill:var(--ink2); font-variant-numeric:tabular-nums; }
+  .note { font-size:10px; fill:var(--ink2); }
+  .in { font-size:11px; font-weight:600; }
+</style><rect width="400" height="204" fill="var(--surface)"/><text x="16.0" y="26.0" class="t" text-anchor="start" >Error de posición: punto de calle vs interpolación</text><text x="16.0" y="44.0" class="st" text-anchor="start" >Metros, leave-one-out sobre 1.676 números de casa de OSM</text><rect x="16" y="58" width="10" height="10" rx="2" fill="var(--base)"/><text x="31.0" y="67.0" class="lbl" text-anchor="start" >Punto de calle (línea base)</text><rect x="216.4" y="58" width="10" height="10" rx="2" fill="var(--s1)"/><text x="231.4" y="67.0" class="lbl" text-anchor="start" >Interpolación (v2)</text><line x1="106.0" y1="80" x2="106.0" y2="164" stroke="var(--grid)"/><text x="106.0" y="176.0" class="tick" text-anchor="middle" >0 m</text><line x1="174.0" y1="80" x2="174.0" y2="164" stroke="var(--grid)"/><text x="174.0" y="176.0" class="tick" text-anchor="middle" >200 m</text><line x1="242.0" y1="80" x2="242.0" y2="164" stroke="var(--grid)"/><text x="242.0" y="176.0" class="tick" text-anchor="middle" >400 m</text><line x1="310.0" y1="80" x2="310.0" y2="164" stroke="var(--grid)"/><text x="310.0" y="176.0" class="tick" text-anchor="middle" >600 m</text><line x1="106" y1="80" x2="106" y2="164" stroke="var(--axis)"/><text x="98.0" y="102.0" class="lbl" text-anchor="end" >Error mediano</text><path d="M106.0,84.0 H136.7 Q140.7,84.0 140.7,88.0 V94.0 Q140.7,98.0 136.7,98.0 H106.0 Z" fill="var(--base)"/><text x="145.7" y="95.0" class="val" text-anchor="start" >102 m</text><path d="M106.0,100.0 H107.1 Q111.1,100.0 111.1,104.0 V110.0 Q111.1,114.0 107.1,114.0 H106.0 Z" fill="var(--s1)"/><text x="116.1" y="111.0" class="val" text-anchor="start" >15 m</text><text x="98.0" y="148.0" class="lbl" text-anchor="end" >Error p90</text><path d="M106.0,130.0 H331.8 Q335.8,130.0 335.8,134.0 V140.0 Q335.8,144.0 331.8,144.0 H106.0 Z" fill="var(--base)"/><text x="340.8" y="141.0" class="val" text-anchor="start" >676 m</text><path d="M106.0,146.0 H134.0 Q138.0,146.0 138.0,150.0 V156.0 Q138.0,160.0 134.0,160.0 H106.0 Z" fill="var(--s1)"/><text x="143.0" y="157.0" class="val" text-anchor="start" >94 m</text><text x="16.0" y="194.0" class="note" text-anchor="start" >Dentro de 100 m: 49 % con el punto de calle, 91 % interpolando.</text></svg>

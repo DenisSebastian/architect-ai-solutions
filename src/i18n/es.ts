@@ -114,6 +114,12 @@ export const es: Translations = {
           'Un prototipo local de geocodificación que combina preprocesamiento determinístico, análisis estructurado de direcciones con LLM, validación PostGIS, similitud de nombres de calles, ejecución por lotes y monitoreo cartográfico.',
       },
       {
+        title: 'Tachyon Geo Studio',
+        subtitle: 'Evolución de Geo-LLM para geocodificar Chile',
+        description:
+          'Una aplicación de escritorio local sobre Tachyon para limpiar direcciones chilenas, validar comunas, interpolar numeración e inspeccionar la calidad de cada resultado.',
+      },
+      {
         title: 'SQL espacial en lenguaje natural',
         subtitle: 'Ejecución local con DuckDB y Ollama',
         description:

@@ -112,6 +112,12 @@ export const en = {
           'A local geocoding prototype that combines deterministic preprocessing, LLM address parsing, PostGIS validation, street-name similarity, batch execution, and map monitoring.',
       },
       {
+        title: 'Tachyon Geo Studio',
+        subtitle: 'The evolution of Geo-LLM for geocoding Chile',
+        description:
+          'A local desktop application built around Tachyon to clean Chilean addresses, validate communes, interpolate house numbers, and inspect the quality of each result.',
+      },
+      {
         title: 'Natural Language Spatial SQL',
         subtitle: 'Running locally with DuckDB and Ollama',
         description:

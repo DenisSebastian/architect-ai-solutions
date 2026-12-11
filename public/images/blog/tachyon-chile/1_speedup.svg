@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 304" width="400" height="304" role="img" aria-label="Tiempo total: 213 s inicial, 59,8 s, 14,8 s, 14,2 s, 9,8 s en v2.1 y 10,6 s en v2.2 con Tachyon v0.1.16">
+<style>
+  svg { --surface:#ffffff; --ink:#191919; --ink2:#666666; --grid:#e7e7e7; --axis:#c2c2c2;
+        --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --base:#a6a6a6; }
+  @media (prefers-color-scheme: dark) {
+    svg { --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747;
+          --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --base:#6b6b6b; }
+  }
+  text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+  .t { font-size:15px; font-weight:600; }
+  .st { font-size:11px; fill:var(--ink2); }
+  .lbl { font-size:11px; }
+  .val { font-size:11px; font-variant-numeric:tabular-nums; }
+  .tick { font-size:10px; fill:var(--ink2); font-variant-numeric:tabular-nums; }
+  .note { font-size:10px; fill:var(--ink2); }
+  .in { font-size:11px; font-weight:600; }
+</style><rect width="400" height="304" fill="var(--surface)"/><text x="16.0" y="26.0" class="t" text-anchor="start" >Tiempo para geocodificar 36.706 registros</text><text x="16.0" y="44.0" class="st" text-anchor="start" >Segundos en total, Mac M4 Pro, servidor y cliente en el mismo equipo</text><line x1="168" y1="58" x2="168" y2="238" stroke="var(--axis)" stroke-width="1"/><text x="160.0" y="74.0" class="lbl" text-anchor="end" >v2 inicial · 1 proceso</text><path d="M168.0,62.0 H342.0 Q346.0,62.0 346.0,66.0 V74.0 Q346.0,78.0 342.0,78.0 H168.0 Z" fill="var(--s1)"/><text x="352.0" y="74.0" class="val" text-anchor="start" >213,0 s</text><text x="160.0" y="104.0" class="lbl" text-anchor="end" >+ polígono preparado, HTTP</text><path d="M168.0,92.0 H214.0 Q218.0,92.0 218.0,96.0 V104.0 Q218.0,108.0 214.0,108.0 H168.0 Z" fill="var(--s1)"/><text x="224.0" y="104.0" class="val" text-anchor="start" >59,8 s</text><text x="160.0" y="134.0" class="lbl" text-anchor="end" >+ 8 procesos</text><path d="M168.0,122.0 H176.4 Q180.4,122.0 180.4,126.0 V134.0 Q180.4,138.0 176.4,138.0 H168.0 Z" fill="var(--s1)"/><text x="186.4" y="134.0" class="val" text-anchor="start" >14,8 s</text><text x="160.0" y="164.0" class="lbl" text-anchor="end" >+ deduplicación</text><path d="M168.0,152.0 H175.9 Q179.9,152.0 179.9,156.0 V164.0 Q179.9,168.0 175.9,168.0 H168.0 Z" fill="var(--s1)"/><text x="185.9" y="164.0" class="val" text-anchor="start" >14,2 s</text><text x="160.0" y="194.0" class="lbl" text-anchor="end" >v2.1 · + caché del catálogo</text><path d="M168.0,182.0 H172.2 Q176.2,182.0 176.2,186.0 V194.0 Q176.2,198.0 172.2,198.0 H168.0 Z" fill="var(--s1)"/><text x="182.2" y="194.0" class="val" text-anchor="start" >9,8 s</text><text x="160.0" y="224.0" class="lbl" text-anchor="end" >v2.2 · Tachyon v0.1.16</text><path d="M168.0,212.0 H172.9 Q176.9,212.0 176.9,216.0 V224.0 Q176.9,228.0 172.9,228.0 H168.0 Z" fill="var(--s1)"/><text x="182.9" y="224.0" class="val" text-anchor="start" >10,6 s</text><text x="16.0" y="256.0" class="note" text-anchor="start" >Las cinco primeras con Tachyon v0.1.7; cada paso suma el anterior.</text><text x="16.0" y="270.0" class="note" text-anchor="start" >Hoy: ~20× más rápido que al inicio (de 172 a ~3.500 registros/s).</text><text x="16.0" y="284.0" class="note" text-anchor="start" >v2.2 agrega controles de calidad y el motor nuevo usa más CPU.</text></svg>

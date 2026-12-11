@@ -1,0 +1,356 @@
+---
+title: "From Messy Addresses to Useful Maps: Local Geocoding in Chile"
+titleEs: "De direcciones confusas a mapas útiles: geocodificación local en Chile"
+description: "A Chilean address-cleaning pipeline and Geo Studio desktop app built around Tachyon: contextual abbreviations, street-name matching, interpolation, and quality checks after an engine upgrade."
+descriptionEs: "Un pipeline de limpieza de direcciones chilenas y la app Geo Studio sobre Tachyon: abreviaturas según contexto, similitud de calles, interpolación y controles de calidad tras actualizar el motor."
+date: 2026-12-11
+tags: ["Geospatial", "Geocoding", "Rust", "Python", "Architecture"]
+image: "/images/blog/tachyon-chile/geocod-app.webp"
+author: "Denis Berroeta"
+---
+
+export const B = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+
+<section data-lang-content="en" lang="en">
+
+A spreadsheet arrives with an address like `PJE. LAS ACASIAS N°681 DEPTO 503`. In Chilean address notation, `PJE.` means *pasaje*, a small street, and `DEPTO` means apartment. A geocoder still has several decisions to make: separate the components, handle a possible spelling mistake, and choose the right municipality, known in Chile as a *comuna*.
+
+The example is fictional; the problem is familiar. Before an address becomes a useful point on a map, it needs interpretation, geographic context, and a way to express how much we know about its location.
+
+I built a **Chilean address-cleaning and geocoding pipeline**, together with the **Tachyon Geo Studio** desktop app, around **[Tachyon, the open-source Rust geocoder by marselnenaj](https://github.com/marselnenaj/tachyon)**. The engine is the foundation. My contribution is the Chilean service layer and the application used to operate it.
+
+The evaluated configuration is **Tachyon v0.1.16, commit `860e0e1`, with pipeline v2.2**. On a MacBook with an Apple M4 Pro, it processed **36,706 records in about 10.6 seconds** in batch mode. Getting there involved cleaning text, validating geography, profiling the client, and discovering that an engine upgrade could produce more “exact” numbers on the wrong streets.
+
+## From Geo-LLM to Geo Studio
+
+**Geo Studio is an evolution of Geo-LLM**, the project I documented in <a href={`${B}blog/geo-llm-local-geocoding-pipeline-chile/`}>Geo-LLM: A Local Pipeline for Chilean Address Geocoding</a>. That first prototype explored local language models for address parsing, PostGIS validation, and batch monitoring.
+
+This iteration develops the same goal through a different architecture: contextual normalization rules, a Rust geocoding engine, explicit quality checks, and a desktop application. The continuity is in the problem and the validation principles; the implementation now brings those stages together in Geo Studio.
+
+## Three layers, each with a job
+
+| Layer | Responsibility | Authorship |
+| --- | --- | --- |
+| **Tachyon v0.1.16** | Search an OSM-based address index through a Photon-compatible API. | Third-party open-source project, MIT licence. |
+| **Chilean pipeline v2.2** | Normalize, parse, resolve communes, match streets, validate locations, interpolate numbers, and prioritize review. | My development in Python. |
+| **Tachyon Geo Studio** | Import a file, configure a job, inspect the map and analytics, and export results. | My desktop application. |
+
+The engine runs from a single binary and a country index. In the current local evaluation, the Chile index occupied **40 MB**, took **3.1 seconds** to build, and the server used about **95 MB of RAM**. The tests ran on an **Apple M4 Pro with 12 cores and 48 GB of RAM**, using OSM extract `chile-261209`.
+
+<video controls playsInline preload="none" poster={`${B}images/blog/tachyon-chile/geocod-app.webp`} aria-label="Screen recording of Tachyon Geo Studio geocoding Chilean addresses locally" style={{borderRadius: '12px', margin: '1.75rem 0'}}>
+  <source src={`${B}videos/blog/tachyon-chile/geocodificacion-chile.mp4`} type="video/mp4" />
+  <a href={`${B}videos/blog/tachyon-chile/geocodificacion-chile.mp4`}>Open the demonstration video</a>
+</video>
+<p class="caption">Geo Studio demonstration. The recording and screenshots show an application run; the evaluation results and their versions are identified below.</p>
+
+## First, read the address in context
+
+A dictionary that expands every abbreviation in the same way will get some addresses wrong. `PTE ALTO` refers to **Puente Alto**, `5 PTE` to **5 Poniente**, and `PTE RIESCO` to **Presidente Riesco**. Likewise, `SN MARTIN` refers to **San Martín**, while a standalone `SN` can mean “without a house number.”
+
+My normalization layer uses **85 editable regex rules in a CSV**. Common expansions include `AV.` / `AVDA.` → *avenida*, `PJE` / `PSJE` → *pasaje*, `GRAL` → *general*, and `PDTE` → *presidente*. Context determines the ambiguous cases. Parsing then separates the street, number, and unit: `KM 5` is a kilometre reference, while the number in `21 DE MAYO` belongs to a street name.
+
+The fictional address at the start illustrates the progression:
+
+| Stage | Illustrative treatment |
+| --- | --- |
+| Normalize | Expand `PJE.` to `PASAJE`. |
+| Parse | Extract house number `681`; separate apartment `503`. |
+| Compare names | Check `LAS ACASIAS` against candidates such as `LAS ACACIAS` in the commune’s street catalogue. |
+| Validate | Check the candidate’s location against the expected commune. |
+
+The original development evaluation found that cleaning text alone reduced queries with no result from **about 19% to 4%**. That is a substantial improvement before changing the search engine.
+
+## Similar spelling needs territorial checks
+
+The pipeline uses **Jaro–Winkler similarity** to propose street-name corrections. It compares character sequences and gives additional weight to a shared prefix. [Method reference](https://rapidfuzz.github.io/RapidFuzz/Usage/distance/JaroWinkler.html).
+
+Automatic correction requires **Jaro–Winkler ≥ 0.92**, a margin over the second candidate, a **Levenshtein ratio ≥ 88**, and agreement on cardinal directions and numbers in the name. Those conditions help avoid turning an eastward street into a westward one, or `PASAJE 62` into `PASAJE 92`.
+
+Version 2.2 also refines the similarity used to evaluate returned names: it recognizes surnames and abbreviated initials while penalizing names that share only a generic prefix. `ROZAS` can correspond to `Juan Martínez de Rozas`; `SAN JUAN` and `San Luis` need stronger differentiation.
+
+The correction threshold is separate from the **0.8 name-similarity threshold used to assess results**. Neither is a probability that a coordinate is correct.
+
+Geography provides another check. The pipeline requests **20 candidates**, reranks them by result level and name agreement, and validates them against the **commune polygon with a 25-metre tolerance**. Merely including the commune name in the query was insufficient in the original tests.
+
+Commune resolution also handles aliases, noisy fields, spelling variations, and localities. The larger dataset contained **588 different written forms of commune names**. A detector can revise a declared commune when there is an exact-number match in a single commune of the region, or the same street in a neighbouring commune. These decisions contribute to the confidence score and review workflow.
+
+## From the right street to an estimated house location
+
+When OSM has a street but lacks the requested number, I use **interpolation along the street geometry**. The pipeline projects known numbers onto the street axis and fits a robust **Theil–Sen line using the eight closest reference numbers**. This takes advantage of metric numbering where it applies.
+
+<img src={`${B}images/blog/tachyon-chile/4_error_interpolacion.svg`} alt="Historical OSM interpolation test: median positional error falls from 102 to 15 metres, and the 90th percentile from 676 to 94 metres" width="400" height="204" loading="lazy" />
+<p class="caption">Historical leave-one-out test on known OSM house numbers: withhold a location and estimate it from the remaining references. The chart labels 1,676 cases. This positional test is separate from the administrative datasets, which lack verified reference coordinates.</p>
+
+An interpolated point remains an estimate. Sparse reference numbers, irregular numbering, and rural roads limit the method. If the pipeline cannot identify a street, its fallback is a **representative point of the commune polygon**, with a coarse result level and corresponding uncertainty.
+
+## Current results on two datasets
+
+The updated evaluation uses **Tachyon v0.1.16 + pipeline v2.2**, with OSM `chile-261209`. Set A contains student addresses; Set B is the 2023 administrative file.
+
+| Indicator | Set A | Set B |
+| --- | ---: | ---: |
+| Evaluation size | 2,330 with a valid commune, out of 2,342 | 36,706 |
+| Street-level or better, with matching street name | **91.8%** | **91.5%** |
+| Exact or interpolated number | **40.9%** | **34.4%** |
+| Median estimated uncertainty | **176 m** | **184 m** |
+| Flagged for review | **9.1%** | **9.2%** |
+| Corrected commune declarations | 31 | 343 |
+
+For Set B, **99.8%** of records had their commune resolved to a polygon, and **11 records** remained without a result. “Exact or interpolated” describes the result’s level of detail; it does not establish independently verified property-level accuracy.
+
+<details>
+<summary>How the earlier pipeline improved the baseline</summary>
+
+The controlled development comparison used **Tachyon v0.1.7 for both configurations**, the same OSM extract, and the same 2,330 valid-commune addresses. Pipeline v2 raised street-name agreement from 82.5% to 92.4% and exact-or-interpolated numbers from 20.2% to 41.2%.
+
+<img src={`${B}images/blog/tachyon-chile/3_antes_despues.svg`} alt="Historical comparison using Tachyon v0.1.7: baseline and pipeline v2 on 2,330 addresses" width="400" height="262" loading="lazy" />
+<p class="caption">Development results, preceding v2.2. Version 2.2 changes the name-similarity rules, so these figures and the current results do not isolate the effect of changing engines.</p>
+
+<img src={`${B}images/blog/tachyon-chile/2_ablacion.svg`} alt="Historical ablation study: removing the commune filter loses 7.1 percentage points of street agreement; removing interpolation loses 20.1 points in exact-or-interpolated numbers" width="400" height="300" loading="lazy" />
+<p class="caption">Pipeline v2 with Tachyon v0.1.7. Each comparison removes one improvement from the complete pipeline; effects overlap and should not be added.</p>
+
+The commune filter had the largest effect on matching the street; interpolation had the largest effect on house-number detail. Contextual abbreviations and name correction help complete that workflow.
+
+</details>
+
+## The upgrade found the number on the wrong street
+
+Updating the engine exposed a failure mode worth measuring. A fallback in v0.1.16 can omit query words that are missing from the index. This recovers some queries with extra words, but can also return the requested number on a different street in the same commune.
+
+In the local comparison before the v2.2 safeguards, **about 80 of 103 newly returned “exact” matches were on another street**. Checking only the house number would have overstated the improvement.
+
+Pipeline v2.2 therefore pushes exact-number results with **street-name similarity below 0.8** behind alternatives with matching names. If such a result remains selected, its **confidence is capped at 45 out of 100**, which sends it to review: the review threshold is **below 50**.
+
+To isolate the engine upgrade, I also compared both engines using **the same v2.2 pipeline**. On Set B, street-name agreement increased from **91.01% to 91.52%**, while the review share fell from **9.71% to 9.19%**. Those are the measured gains with the safeguards in place.
+
+## Geo Studio makes the work inspectable
+
+The desktop app uses **pywebview with a local FastAPI service and a MapLibre map**. Addresses are processed on the computer. The workflow covers importing CSV, TXT, or Excel files; mapping columns; configuring the OSM extract and processing options; and starting, pausing, resuming, or cancelling a job.
+
+Results, records needing further work, and logs can be exported, with geographic outputs in **GPKG, Shapefile, CSV, or GeoJSON**. The map and analytics make it possible to inspect result levels, uncertainty, and review priorities.
+
+<a href={`${B}images/blog/tachyon-chile/geocod-analitics.webp`} target="_blank" rel="noopener noreferrer"><img src={`${B}images/blog/tachyon-chile/geocod-analitics.webp`} alt="Tachyon Geo Studio Analytics view with result levels, review rate, uncertainty, processing speed, and map" width="2200" height="1439" loading="lazy" /></a>
+<p class="caption">Example application run on 36,706 records. The screenshot shows 91.4% street agreement and 34.3% exact-or-interpolated numbers; the updated evaluation table reports the subsequent 91.5% and 34.4% results. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
+
+<a href={`${B}images/blog/tachyon-chile/geocod-map.webp`} target="_blank" rel="noopener noreferrer"><img src={`${B}images/blog/tachyon-chile/geocod-map.webp`} alt="Map around Santiago with results coloured by exact number, interpolated number, nearby number, street, point of interest, and locality" width="2200" height="1406" loading="lazy" /></a>
+<p class="caption">Different colours preserve distinctions that a single layer of identical points would hide. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL.</p>
+
+## Measure the engine and the complete workflow
+
+The new engine also costs more CPU per query in these tests. With the **same computer, OSM index data, real address queries, and answer cache disabled**, the 64-client load test recorded **68,884 queries/s on v0.1.7 and 47,008 on v0.1.16**: about 31% lower throughput. The load generator shared CPU with the server.
+
+<img src={`${B}images/blog/tachyon-chile/7_motor_versiones.svg`} alt="Local engine comparison at 64 clients: 68,884 queries per second for v0.1.7 and 47,008 for v0.1.16" width="400" height="260" loading="lazy" />
+<p class="caption">Engine load tests dated 11 December 2026, on the Apple M4 Pro. Queries per second measure engine throughput; records per second include the pipeline’s other work.</p>
+
+The complete pipeline went from **213 seconds in the initial implementation to 10.6 seconds with v2.2 + v0.1.16** for 36,706 records: approximately **3,460 records/s**, using eight processes and deduplication. The current figure is the mean of two runs, at 10.4 and 10.8 seconds.
+
+<img src={`${B}images/blog/tachyon-chile/1_speedup.svg`} alt="Optimization history for 36,706 records: 213 seconds initially, 9.8 seconds with v2.1, and 10.6 seconds with current v2.2 and Tachyon v0.1.16" width="400" height="304" loading="lazy" />
+<p class="caption">The first five measurements use v0.1.7; the final one uses v0.1.16 with v2.2 safeguards. In Geo Studio, the example job took 12.4 seconds in total, including 10.4 seconds of geocoding.</p>
+
+<details>
+<summary>What profiling revealed in the first implementation</summary>
+
+<img src={`${B}images/blog/tachyon-chile/6_perfil_cpu.svg`} alt="Initial client CPU profile: commune polygon buffering 54%, HTTP 22%, interpolation 15%, and other work 9%" width="400" height="218" loading="lazy" />
+<p class="caption">Historical profile on 2,500 addresses with Tachyon v0.1.7. Recalculating the commune buffer for each query dominated the work. Reusing the buffer and preparing the geometry, together with HTTP changes, delivered the first 3.6× speedup.</p>
+
+</details>
+
+## Reference data deserves the same scrutiny
+
+The current Chile index contains **544,923 house numbers**. Coverage is uneven, especially outside the main urban areas. Interpolation needs suitable reference points; rural addresses require additional strategies.
+
+<details>
+<summary>See regional differences in the current evaluation</summary>
+
+<img src={`${B}images/blog/tachyon-chile/5_precision_region.svg`} alt="Current regional results on 36,706 records: exact-or-interpolated numbers reach 41.8% in Metropolitana, 18.7% in Valparaíso, and 3.7% in Maule, with different sample sizes" width="400" height="318" loading="lazy" />
+<p class="caption">Set B, pipeline v2.2 + Tachyon v0.1.16. Sample sizes, address types, and OSM coverage differ across regions; the dataset is concentrated in the Metropolitan Region.</p>
+
+</details>
+
+Auditing the reference polygons also uncovered a missing administrative-boundary tag for **La Pintana** in the project’s GeoPackage. The filter had excluded that polygon, leaving **824 records** without commune filtering. Correcting it also made interpolation possible for **469** of those records.
+
+The next steps are to add suitable address sources, improve rural handling, and build a reference set of **300–500 verified addresses**. The administrative evaluations measure geographic consistency and name agreement; **their uncertainty figures are estimates, distinct from positional error measured with known coordinates**.
+
+The thread running from Geo-LLM to Geo Studio is the same: connect text interpretation, geographic checks, performance, and a review process that people can inspect.
+
+## Sources and credits
+
+- **Original engine:** [marselnenaj/tachyon](https://github.com/marselnenaj/tachyon), documentation and MIT licence. The engine is third-party work; the Chilean pipeline and Geo Studio application are my development.
+- **Primary project source:** *Geocodificar Chile en segundos: limpieza de direcciones + Tachyon + Geo Studio* (`POST_GEOCODIFICACION_CHILE.md`), incorporating evaluation results and load tests dated 11 December 2026. Current configuration: engine v0.1.16 (`860e0e1`), pipeline v2.2, OSM `chile-261209`. It consolidates the technical reports and batch summaries; historical results are identified separately above.
+- **Project visuals:** seven evaluation charts, three Geo Studio screenshots, and the demonstration video. Charts identify historical development or the current configuration; application screenshots retain the figures from their example run.
+- **Geographic data:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL; [Geofabrik’s Chile extracts](https://download.geofabrik.de/south-america/chile.html). The software and geographic data have separate licences.
+- **Method reference:** [Jaro–Winkler documentation](https://rapidfuzz.github.io/RapidFuzz/Usage/distance/JaroWinkler.html).
+
+</section>
+
+<section data-lang-content="es" lang="es" hidden>
+
+Llega una planilla con una dirección como `PJE. LAS ACASIAS N°681 DEPTO 503`. Alguien que conoce el sector quizá entienda de inmediato. Un geocodificador tiene varias decisiones por delante: expandir «pasaje», separar el departamento del número de calle, resolver un posible error de escritura y elegir la comuna correcta.
+
+El ejemplo es ficticio; el problema resulta familiar. Antes de convertirse en un punto útil en el mapa, una dirección necesita interpretación, contexto geográfico y una forma de expresar cuánto sabemos de su ubicación.
+
+Construí un **pipeline de limpieza y geocodificación de direcciones chilenas** y la aplicación de escritorio **Tachyon Geo Studio** sobre **[Tachyon, el geocodificador de código abierto en Rust de marselnenaj](https://github.com/marselnenaj/tachyon)**. El motor es la base. Mi aporte está en la capa de servicio chilena y en la aplicación que permite operarla.
+
+La configuración evaluada es **Tachyon v0.1.16, commit `860e0e1`, con el pipeline v2.2**. En un MacBook con Apple M4 Pro procesó **36.706 registros en aproximadamente 10,6 segundos** por lotes. Llegar ahí implicó limpiar texto, validar geografía, perfilar el cliente y descubrir que actualizar el motor podía entregar más números «exactos» en calles equivocadas.
+
+## De Geo-LLM a Geo Studio
+
+**Geo Studio es una evolución de Geo-LLM**, el proyecto que documenté en <a href={`${B}blog/geo-llm-local-geocoding-pipeline-chile/`}>Geo-LLM: un flujo local para geocodificación de direcciones chilenas</a>. Aquel primer prototipo exploraba modelos de lenguaje locales para interpretar direcciones, validación con PostGIS y monitoreo de procesos por lotes.
+
+Esta iteración desarrolla el mismo objetivo con otra arquitectura: reglas de normalización según contexto, un motor de geocodificación en Rust, controles explícitos de calidad y una aplicación de escritorio. La continuidad está en el problema y los principios de validación; la implementación reúne ahora esas etapas en Geo Studio.
+
+## Tres capas, cada una con su tarea
+
+| Capa | Responsabilidad | Autoría |
+| --- | --- | --- |
+| **Tachyon v0.1.16** | Buscar en un índice de direcciones basado en OSM, mediante una API compatible con Photon. | Proyecto de terceros, de código abierto y licencia MIT. |
+| **Pipeline chileno v2.2** | Normalizar, separar componentes, resolver comunas, comparar calles, validar ubicaciones, interpolar números y priorizar revisión. | Desarrollo propio en Python. |
+| **Tachyon Geo Studio** | Cargar un archivo, configurar el trabajo, inspeccionar mapa y analítica, y exportar resultados. | Aplicación de escritorio propia. |
+
+El motor funciona con un binario y un índice por país. En la evaluación local actual, el índice de Chile ocupó **40 MB**, se construyó en **3,1 segundos** y el servidor utilizó unos **95 MB de RAM**. Las pruebas se realizaron en un **Apple M4 Pro de 12 núcleos y 48 GB de RAM**, con el extracto OSM `chile-261209`.
+
+<video controls playsInline preload="none" poster={`${B}images/blog/tachyon-chile/geocod-app.webp`} aria-label="Demostración de Tachyon Geo Studio geocodificando direcciones chilenas localmente" style={{borderRadius: '12px', margin: '1.75rem 0'}}>
+  <source src={`${B}videos/blog/tachyon-chile/geocodificacion-chile.mp4`} type="video/mp4" />
+  <a href={`${B}videos/blog/tachyon-chile/geocodificacion-chile.mp4`}>Abrir el video de demostración</a>
+</video>
+<p class="caption">Demostración de Geo Studio. El video y las capturas muestran una ejecución de la aplicación; los resultados de evaluación y sus versiones se identifican más adelante.</p>
+
+## Primero, leer la dirección en su contexto
+
+Un diccionario que expande siempre igual una abreviatura se equivocará con algunas direcciones. `PTE ALTO` corresponde a **Puente Alto**, `5 PTE` a **5 Poniente** y `PTE RIESCO` a **Presidente Riesco**. Del mismo modo, `SN MARTIN` alude a **San Martín**, mientras que `SN` por sí solo puede indicar «sin número».
+
+Mi capa de normalización utiliza **85 reglas de expresiones regulares editables en un CSV**. Entre las expansiones comunes están `AV.` / `AVDA.` → *avenida*, `PJE` / `PSJE` → *pasaje*, `GRAL` → *general* y `PDTE` → *presidente*. El contexto decide los casos ambiguos. Después se separan calle, número y unidad: `KM 5` es una referencia kilométrica, mientras que el número de `21 DE MAYO` pertenece al nombre de la vía.
+
+La dirección ficticia del comienzo permite recorrer las etapas:
+
+| Etapa | Tratamiento ilustrativo |
+| --- | --- |
+| Normalizar | Expandir `PJE.` a `PASAJE`. |
+| Separar componentes | Extraer el número `681` y separar el departamento `503`. |
+| Comparar nombres | Contrastar `LAS ACASIAS` con candidatos como `LAS ACACIAS` en el catálogo de calles de la comuna. |
+| Validar | Comprobar la ubicación del candidato respecto de la comuna esperada. |
+
+La evaluación original de desarrollo mostró que solo limpiar el texto redujo las consultas sin resultado de **aproximadamente 19 % a 4 %**. Es una mejora considerable antes de cambiar el motor de búsqueda.
+
+## El parecido de escritura necesita controles territoriales
+
+El pipeline utiliza **similitud Jaro–Winkler** para proponer correcciones de nombres de calles. Compara secuencias de caracteres y da un peso adicional al prefijo compartido. [Referencia del método](https://rapidfuzz.github.io/RapidFuzz/Usage/distance/JaroWinkler.html).
+
+La corrección automática exige **Jaro–Winkler ≥ 0,92**, un margen sobre el segundo candidato, **ratio Levenshtein ≥ 88** y coincidencia de cardinales y números del nombre. Esas condiciones ayudan a evitar que una calle Oriente se transforme en Poniente o que `PASAJE 62` termine convertido en `PASAJE 92`.
+
+La versión 2.2 también refina la similitud utilizada para evaluar los nombres devueltos: reconoce apellidos e iniciales abreviadas y penaliza coincidencias limitadas a un prefijo genérico. `ROZAS` puede corresponder a `Juan Martínez de Rozas`; `SAN JUAN` y `San Luis` necesitan una diferenciación mayor.
+
+El umbral de corrección es distinto del **0,8 de similitud de nombre utilizado para evaluar resultados**. Ninguno equivale a una probabilidad de que la coordenada sea correcta.
+
+La geografía aporta otro control. El pipeline solicita **20 candidatos**, los reordena por nivel del resultado y coincidencia de nombre, y los valida contra el **polígono comunal con una tolerancia de 25 metros**. En las pruebas iniciales, agregar la comuna al texto de consulta resultaba insuficiente.
+
+La resolución de comuna también contempla alias, campos con ruido, errores de escritura y localidades. El archivo más grande contenía **588 formas distintas de escribir comunas**. Un detector puede corregir la comuna declarada si encuentra el número exacto en una única comuna de la región o la misma calle en una comuna vecina. Estas decisiones forman parte del puntaje de confianza y del flujo de revisión.
+
+## De la calle correcta a una ubicación estimada de la casa
+
+Cuando OSM tiene la calle pero falta el número solicitado, utilizo **interpolación sobre su geometría**. El pipeline proyecta las numeraciones conocidas sobre el eje de la calle y ajusta una **recta robusta Theil–Sen con los ocho números de referencia más cercanos**. Así aprovecha la numeración métrica donde esta aplica.
+
+<img src={`${B}images/blog/tachyon-chile/4_error_interpolacion.svg`} alt="Prueba histórica de interpolación sobre OSM: el error posicional mediano baja de 102 a 15 metros y el percentil 90 de 676 a 94 metros" width="400" height="204" loading="lazy" />
+<p class="caption">Prueba histórica leave-one-out con números conocidos de OSM: se oculta una ubicación y se estima usando las referencias restantes. El gráfico identifica 1.676 casos. Esta prueba posicional es distinta de los conjuntos administrativos, que carecen de coordenadas de referencia verificadas.</p>
+
+Un punto interpolado sigue siendo una estimación. La escasez de referencias, la numeración irregular y los caminos rurales limitan el método. Si el pipeline no identifica una calle, utiliza como respaldo un **punto representativo del polígono comunal**, con un nivel de detalle grueso y su incertidumbre correspondiente.
+
+## Resultados actuales en dos conjuntos de datos
+
+La evaluación actualizada utiliza **Tachyon v0.1.16 + pipeline v2.2**, con OSM `chile-261209`. El conjunto A corresponde a direcciones de estudiantes; el B, al archivo administrativo de 2023.
+
+| Indicador | Conjunto A | Conjunto B |
+| --- | ---: | ---: |
+| Tamaño de la evaluación | 2.330 con comuna válida, de 2.342 | 36.706 |
+| Nivel calle o mejor, con nombre coincidente | **91,8 %** | **91,5 %** |
+| Número exacto o interpolado | **40,9 %** | **34,4 %** |
+| Incertidumbre estimada mediana | **176 m** | **184 m** |
+| Marcados para revisión | **9,1 %** | **9,2 %** |
+| Comunas declaradas corregidas | 31 | 343 |
+
+En el conjunto B, el **99,8 %** de los registros tuvo su comuna resuelta a un polígono y **11 registros** quedaron sin resultado. «Exacto o interpolado» describe el detalle del resultado; no acredita por sí mismo exactitud predial verificada de manera independiente.
+
+<details>
+<summary>Cómo mejoró el pipeline anterior respecto de la línea base</summary>
+
+La comparación controlada de desarrollo utilizó **Tachyon v0.1.7 en ambas configuraciones**, el mismo extracto OSM y las mismas 2.330 direcciones con comuna válida. El pipeline v2 elevó la coincidencia de calle de 82,5 % a 92,4 % y los números exactos o interpolados de 20,2 % a 41,2 %.
+
+<img src={`${B}images/blog/tachyon-chile/3_antes_despues.svg`} alt="Comparación histórica con Tachyon v0.1.7: línea base y pipeline v2 sobre 2.330 direcciones" width="400" height="262" loading="lazy" />
+<p class="caption">Resultados de desarrollo, anteriores a v2.2. La versión 2.2 cambia las reglas de similitud de nombres, por lo que estas cifras y las actuales no aíslan el efecto de cambiar el motor.</p>
+
+<img src={`${B}images/blog/tachyon-chile/2_ablacion.svg`} alt="Ablación histórica: quitar el filtro comunal resta 7,1 puntos porcentuales de coincidencia de calle; quitar interpolación resta 20,1 puntos en números exactos o interpolados" width="400" height="300" loading="lazy" />
+<p class="caption">Pipeline v2 con Tachyon v0.1.7. Cada comparación retira una mejora del pipeline completo; los efectos se superponen y no deben sumarse.</p>
+
+El filtro comunal tuvo el mayor efecto sobre la coincidencia de calle; la interpolación, sobre el detalle de numeración. Las abreviaturas según contexto y la corrección de nombres ayudan a completar ese flujo.
+
+</details>
+
+## La actualización encontró el número en otra calle
+
+Actualizar el motor dejó a la vista un tipo de error que valía la pena medir. Un mecanismo de respaldo de v0.1.16 puede omitir palabras de la consulta que no están en el índice. Esto recupera algunas consultas con palabras sobrantes, pero también puede devolver el número solicitado en otra calle de la misma comuna.
+
+En la comparación local anterior a las protecciones de v2.2, **alrededor de 80 de los 103 nuevos resultados «exactos» estaban en otra calle**. Mirar solo el número habría exagerado la mejora.
+
+Por eso v2.2 coloca los números exactos con **similitud de nombre de calle menor que 0,8** detrás de alternativas cuyo nombre coincide. Si uno de esos resultados queda seleccionado, su **confianza se limita a 45 sobre 100**, lo que lo envía a revisión: el umbral de revisión es **menor que 50**.
+
+Para aislar el cambio de motor, también comparé ambos utilizando **el mismo pipeline v2.2**. En el conjunto B, la coincidencia de calle pasó de **91,01 % a 91,52 %**, y la proporción para revisión bajó de **9,71 % a 9,19 %**. Esas son las ganancias medidas con las protecciones activas.
+
+## Geo Studio permite inspeccionar el trabajo
+
+La aplicación de escritorio utiliza **pywebview, un servicio FastAPI local y un mapa MapLibre**. Las direcciones se procesan en el equipo. El recorrido incluye cargar CSV, TXT o Excel; asignar columnas; configurar el extracto OSM y las opciones de procesamiento; e iniciar, pausar, reanudar o cancelar un trabajo.
+
+Se pueden exportar resultados, registros pendientes de revisión y logs, con salidas geográficas en **GPKG, Shapefile, CSV o GeoJSON**. El mapa y la analítica permiten inspeccionar niveles del resultado, incertidumbre y prioridades de revisión.
+
+<a href={`${B}images/blog/tachyon-chile/geocod-analitics.webp`} target="_blank" rel="noopener noreferrer"><img src={`${B}images/blog/tachyon-chile/geocod-analitics.webp`} alt="Vista Analytics de Tachyon Geo Studio con niveles de resultado, tasa de revisión, incertidumbre, velocidad de procesamiento y mapa" width="2200" height="1439" loading="lazy" /></a>
+<p class="caption">Ejecución ilustrativa de la aplicación sobre 36.706 registros. La captura muestra 91,4 % de coincidencia de calle y 34,3 % de números exactos o interpolados; la tabla actualizada informa la evaluación posterior de 91,5 % y 34,4 %. Datos del mapa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
+
+<a href={`${B}images/blog/tachyon-chile/geocod-map.webp`} target="_blank" rel="noopener noreferrer"><img src={`${B}images/blog/tachyon-chile/geocod-map.webp`} alt="Mapa del área de Santiago con resultados coloreados por número exacto, interpolado, cercano, calle, punto de interés y localidad" width="2200" height="1406" loading="lazy" /></a>
+<p class="caption">Los colores conservan distinciones que una capa de puntos idénticos ocultaría. Datos del mapa © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL.</p>
+
+## Medir el motor y el flujo completo
+
+El motor nuevo también consume más CPU por consulta en estas pruebas. Con **el mismo equipo, datos del índice OSM, consultas reales de direcciones y caché de respuestas desactivada**, la carga de 64 clientes registró **68.884 consultas/s en v0.1.7 y 47.008 en v0.1.16**: un rendimiento aproximadamente 31 % menor. El generador de carga compartió CPU con el servidor.
+
+<img src={`${B}images/blog/tachyon-chile/7_motor_versiones.svg`} alt="Comparación local de motores con 64 clientes: 68.884 consultas por segundo en v0.1.7 y 47.008 en v0.1.16" width="400" height="260" loading="lazy" />
+<p class="caption">Pruebas de carga del motor del 11 de diciembre de 2026, en el Apple M4 Pro. Las consultas por segundo miden el rendimiento del motor; los registros por segundo incluyen el resto del trabajo del pipeline.</p>
+
+El pipeline completo pasó de **213 segundos en la implementación inicial a 10,6 segundos con v2.2 + v0.1.16** para 36.706 registros: aproximadamente **3.460 registros/s**, con ocho procesos y deduplicación. La cifra actual es el promedio de dos ejecuciones de 10,4 y 10,8 segundos.
+
+<img src={`${B}images/blog/tachyon-chile/1_speedup.svg`} alt="Historia de optimización de 36.706 registros: 213 segundos al inicio, 9,8 segundos con v2.1 y 10,6 segundos con v2.2 y Tachyon v0.1.16 actuales" width="400" height="304" loading="lazy" />
+<p class="caption">Las primeras cinco mediciones utilizan v0.1.7; la última, v0.1.16 con las protecciones de v2.2. En Geo Studio, el trabajo ilustrado tomó 12,4 segundos totales, incluidos 10,4 segundos de geocodificación.</p>
+
+<details>
+<summary>Qué reveló el perfil de la primera implementación</summary>
+
+<img src={`${B}images/blog/tachyon-chile/6_perfil_cpu.svg`} alt="Perfil inicial de CPU del cliente: buffer del polígono comunal 54 %, HTTP 22 %, interpolación 15 % y otras tareas 9 %" width="400" height="218" loading="lazy" />
+<p class="caption">Perfil histórico sobre 2.500 direcciones con Tachyon v0.1.7. Recalcular el buffer comunal para cada consulta dominaba el trabajo. Reutilizarlo y preparar la geometría, junto con cambios HTTP, permitió el primer salto de velocidad de 3,6 veces.</p>
+
+</details>
+
+## Los datos de referencia también necesitan revisión
+
+El índice actual de Chile contiene **544.923 números de casa**. La cobertura es desigual, sobre todo fuera de las principales áreas urbanas. La interpolación necesita referencias adecuadas; las direcciones rurales requieren estrategias adicionales.
+
+<details>
+<summary>Ver las diferencias regionales de la evaluación actual</summary>
+
+<img src={`${B}images/blog/tachyon-chile/5_precision_region.svg`} alt="Resultados regionales actuales sobre 36.706 registros: números exactos o interpolados alcanzan 41,8 % en Metropolitana, 18,7 % en Valparaíso y 3,7 % en Maule, con tamaños muestrales distintos" width="400" height="318" loading="lazy" />
+<p class="caption">Conjunto B, pipeline v2.2 + Tachyon v0.1.16. El tamaño de las muestras, los tipos de dirección y la cobertura OSM varían entre regiones; los registros se concentran en la Región Metropolitana.</p>
+
+</details>
+
+Al auditar los polígonos de referencia también apareció una etiqueta de límite administrativo ausente para **La Pintana**, en el GeoPackage del proyecto. El filtro había excluido ese polígono y dejaba **824 registros** sin filtro comunal. Corregirlo permitió además interpolar **469** de esos registros.
+
+Los siguientes pasos son sumar fuentes de direcciones apropiadas, mejorar el tratamiento rural y construir un conjunto de referencia de **300–500 direcciones verificadas**. Las evaluaciones administrativas miden consistencia territorial y coincidencia de nombres; **sus cifras de incertidumbre son estimaciones, distintas del error posicional medido con coordenadas conocidas**.
+
+El hilo que conecta Geo-LLM con Geo Studio sigue siendo el mismo: integrar interpretación del texto, controles geográficos, rendimiento y un proceso de revisión que las personas puedan inspeccionar.
+
+## Fuentes y créditos
+
+- **Motor original:** [marselnenaj/tachyon](https://github.com/marselnenaj/tachyon), su documentación y licencia MIT. El motor es un trabajo de terceros; el pipeline chileno y la aplicación Geo Studio son desarrollo propio.
+- **Fuente principal del proyecto:** *Geocodificar Chile en segundos: limpieza de direcciones + Tachyon + Geo Studio* (`POST_GEOCODIFICACION_CHILE.md`), con resultados de evaluación y pruebas de carga del 11 de diciembre de 2026. Configuración actual: motor v0.1.16 (`860e0e1`), pipeline v2.2, OSM `chile-261209`. Consolida los reportes técnicos y resúmenes de ejecución; los resultados históricos se identifican por separado en el texto.
+- **Material visual del proyecto:** siete gráficos de evaluación, tres capturas de Geo Studio y el video de demostración. Los gráficos identifican el desarrollo histórico o la configuración actual; las capturas conservan las cifras de su ejecución ilustrativa.
+- **Datos geográficos:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL; [extractos de Chile de Geofabrik](https://download.geofabrik.de/south-america/chile.html). El software y los datos geográficos tienen licencias distintas.
+- **Referencia de método:** [documentación de Jaro–Winkler](https://rapidfuzz.github.io/RapidFuzz/Usage/distance/JaroWinkler.html).
+
+</section>

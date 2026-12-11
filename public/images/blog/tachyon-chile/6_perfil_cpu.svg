@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 218" width="400" height="218" role="img" aria-label="Perfil: 54 % buffer del polígono, 22 % HTTP, 15 % interpolación, 9 % resto">
+<style>
+  svg { --surface:#ffffff; --ink:#191919; --ink2:#666666; --grid:#e7e7e7; --axis:#c2c2c2;
+        --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --base:#a6a6a6; }
+  @media (prefers-color-scheme: dark) {
+    svg { --surface:#191919; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030; --axis:#474747;
+          --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --base:#6b6b6b; }
+  }
+  text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+  .t { font-size:15px; font-weight:600; }
+  .st { font-size:11px; fill:var(--ink2); }
+  .lbl { font-size:11px; }
+  .val { font-size:11px; font-variant-numeric:tabular-nums; }
+  .tick { font-size:10px; fill:var(--ink2); font-variant-numeric:tabular-nums; }
+  .note { font-size:10px; fill:var(--ink2); }
+  .in { font-size:11px; font-weight:600; }
+</style><rect width="400" height="218" fill="var(--surface)"/><text x="16.0" y="26.0" class="t" text-anchor="start" >¿En qué se iba el tiempo?</text><text x="16.0" y="44.0" class="st" text-anchor="start" >% de CPU, perfil de 2.500 direcciones en la versión inicial</text><rect x="16.0" y="64" width="195.5" height="28" rx="4" fill="var(--s1)"/><text x="23.0" y="82" class="in" style="fill:#fff">54 %</text><rect x="213.5" y="64" width="79.6" height="28" rx="4" fill="var(--s2)"/><text x="220.5" y="82" class="in" style="fill:#fff">22 %</text><rect x="295.1" y="64" width="54.3" height="28" rx="4" fill="var(--s3)"/><text x="302.1" y="82" class="in" style="fill:#fff">15 %</text><rect x="351.4" y="64" width="32.6" height="28" rx="4" fill="var(--s4)"/><text x="358.4" y="82" class="in" style="fill:#0b0b0b">9 %</text><rect x="16" y="107" width="10" height="10" rx="2" fill="var(--s1)"/><text x="32.0" y="116.0" class="lbl" text-anchor="start" >Buffer del polígono comunal, recalculado en cada consulta</text><rect x="16" y="125" width="10" height="10" rx="2" fill="var(--s2)"/><text x="32.0" y="134.0" class="lbl" text-anchor="start" >Consultas HTTP al motor</text><rect x="16" y="143" width="10" height="10" rx="2" fill="var(--s3)"/><text x="32.0" y="152.0" class="lbl" text-anchor="start" >Interpolación (filtros pandas)</text><rect x="16" y="161" width="10" height="10" rx="2" fill="var(--s4)"/><text x="32.0" y="170.0" class="lbl" text-anchor="start" >Resto: Jaro-Winkler, parseo</text><text x="16.0" y="194.0" class="note" text-anchor="start" >El motor (v0.1.7) recibía 268 consultas/s de las ~60.000 que soportaba.</text><text x="16.0" y="208.0" class="note" text-anchor="start" >Calcular el buffer una vez (shapely.prepare) dio el primer salto de 3,6×.</text></svg>
